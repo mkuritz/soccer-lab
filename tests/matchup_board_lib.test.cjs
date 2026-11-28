@@ -8,7 +8,13 @@ t('etDay buckets by America/New_York', () => { assert.strictEqual(MB.etDay('2026
 t('matchStatus: fixture feed wins (live, FT, not started)', () => {
   assert.deepStrictEqual(MB.matchStatus({ state: 'in', status: "43'", home: { score: '1' }, away: { score: '2' } }, { time: '2026-11-28T17:30:00Z' }, NOW), { k: 'live', label: "Live 43' 2-1" });
   assert.deepStrictEqual(MB.matchStatus({ state: 'post', home: { score: '3' }, away: { score: '0' } }, { time: '2026-11-28T14:00:00Z' }, NOW), { k: 'ft', label: 'FT 0-3' });
-  assert.strictEqual(MB.matchStatus({ state: 'pre' }, { time: '2026-11-28T17:30:00Z' }, NOW).k, 'pre');
+  assert.strictEqual(MB.matchStatus({ state: 'pre' }, { time: '2026-11-28T19:30:00Z' }, NOW).k, 'pre');
+});
+t('matchStatus: stale feed never leaves a finished match on Live', () => {
+  const stale = { state: 'in', status: "49'", home: { score: '1' }, away: { score: '2' } };
+  assert.deepStrictEqual(MB.matchStatus(stale, { state: 'final', time: '2026-11-28T17:30:00Z' }, NOW), { k: 'ft', label: 'FT 2-1' });
+  assert.strictEqual(MB.matchStatus(stale, { state: 'started', time: '2026-11-28T10:00:00Z' }, NOW).k, 'ft');
+  assert.strictEqual(MB.matchStatus({ state: 'pre' }, { state: 'started', time: '2026-11-28T10:00:00Z' }, NOW).k, 'ft');
 });
 t('matchStatus: without a feed, final history = FT, recent kickoff = live, old kickoff = FT', () => {
   assert.strictEqual(MB.matchStatus(null, { state: 'final', time: '2026-11-28T17:30:00Z' }, NOW).k, 'ft');

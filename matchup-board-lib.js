@@ -3,6 +3,7 @@
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.MB = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   var GRADES = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F'];
   var LIVE_MIN = 130;   // with no fixture feed: a match started less than this long ago is treated as live, otherwise finished
+  var STALE_MIN = 180;  // a feed that still says 'live' this long after kickoff is stale (hub data refresh lagging): show FT
   function etDay(t) { return new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }); }
   function pct(a, b) { return b ? Math.round(100 * a / b) : null; }
 
@@ -10,11 +11,13 @@
      m = history match ({time, state:'started'|'final'|'nobox'}). Returns {k:'live'|'ft'|'pre', label}. */
   function matchStatus(fx, m, nowMs) {
     var sc = fx && fx.home && fx.away && fx.home.score != null && fx.away.score != null ? ' ' + fx.away.score + '-' + fx.home.score : '';
+    var el = m && m.time ? nowMs - new Date(m.time).getTime() : null;
+    if (m && m.state === 'final') return { k: 'ft', label: 'FT' + sc };            // graded from the box score: the match is over, whatever a lagging feed says
     if (fx && fx.state === 'post') return { k: 'ft', label: 'FT' + sc };
-    if (fx && fx.state === 'in') return { k: 'live', label: 'Live ' + (fx.status || '') + sc };
-    if (fx && fx.state === 'pre') return { k: 'pre', label: 'Not started' };
-    if (m && m.state === 'final') return { k: 'ft', label: 'FT' };
-    if (m && nowMs - new Date(m.time).getTime() <= LIVE_MIN * 60000) return { k: 'live', label: 'Live' };
+    if (fx && fx.state === 'in' && !(el != null && el > STALE_MIN * 60000)) return { k: 'live', label: 'Live ' + (fx.status || '') + sc };
+    if (fx && fx.state === 'in') return { k: 'ft', label: 'FT' + sc };            // feed still says live long after any match could be on: stale feed
+    if (fx && fx.state === 'pre' && (el == null || el <= 0)) return { k: 'pre', label: 'Not started' };
+    if (m && el != null && el <= LIVE_MIN * 60000) return { k: 'live', label: 'Live' };
     return { k: 'ft', label: 'FT' };
   }
 
