@@ -4,7 +4,7 @@ Board files only (data/<league>.json); graded records and logs are never touched
 import json, glob, os, datetime
 from zoneinfo import ZoneInfo
 ET = ZoneInfo("America/New_York")
-SKIP = {"hub_profiles.json", "injuries_manual.json", "meta.json", "player_priors.json", "scorers.json"}
+SKIP = {"hub_profiles.json", "hub_rosters.json", "injuries_manual.json", "meta.json", "player_priors.json", "scorers.json"}
 
 def et_day(iso):
     if not iso: return None

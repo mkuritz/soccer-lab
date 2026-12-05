@@ -203,7 +203,7 @@ function render(){
 
 const scN=l=>SC&&SC.leagues&&SC.leagues[l]?SC.leagues[l].n_players:0;
 function renderMatchBlock(m,nm){
- return `<div class="tk" style="margin-bottom:10px"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>${esc(m.matchup)}</b> <span class="mut">${esc(nm(m.lg))} · ${et(m.start)}</span>${liveHead(m)}${(m.match_tags||[]).map(t=>`<span class="${badgeCls(t)}">${esc(t)}</span>`).join("")}</div>${m.players.map(p=>{
+ return `<div class="tk" style="margin-bottom:10px"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><b>${esc(m.matchup)}</b> <span class="mut">${esc(nm(m.lg))} · ${et(m.start)}</span>${liveHead(m)}${(m.match_tags||[]).map(t=>`<span class="${badgeCls(t)}">${esc(t)}</span>`).join("")}<button type="button" class="lu-btn" data-lu-game="${esc(m.game)}" data-lu-lg="${esc(m.lg)}" aria-label="Open lineups for ${esc(m.matchup)}"><span class="lu-btn-dot"></span>Lineups</button></div>${m.players.map(p=>{
   const lid=`s|${m.game}|${p.aid}`;
   const on=SLIP.some(x=>x.id==lid);
   const propShort=p.best_prop?p.best_prop.split("·")[0].trim():"Anytime Goal";
@@ -1108,3 +1108,5 @@ async function livePoll(){
  setTimeout(tick,2500);
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)tick()});
 })();
+// Lineups pop-up: lineups.js is fetched on the first click of a Lineups pill (page load unchanged), then opens the sheet.
+document.addEventListener("click",function(e){var b=e.target&&e.target.closest&&e.target.closest("[data-lu-game]");if(!b||window.__LU)return;e.preventDefault();e.stopPropagation();if(window.__LU_LOADING)return;window.__LU_LOADING=1;var s=document.createElement("script");s.src="lineups.js?v=1205lu1";s.onload=function(){window.__LU_LOADING=0;if(window.__LU_OPEN)window.__LU_OPEN(b.getAttribute("data-lu-game"),b.getAttribute("data-lu-lg"))};s.onerror=function(){window.__LU_LOADING=0};document.head.appendChild(s)},true);
