@@ -840,7 +840,7 @@ function renderCompBanner() {
 function renderTacBoard(G) {
   const el = $("tac-board");
   if (!el) return;
-  const up = (G || []).filter(g => g.state !== "post").slice(0, 30);
+  const up = (G || []).filter(g => !g.state || g.state === "pre").slice(0, 30);   /* PPCA-138: matches in progress or finished sit on the Live & Results board, not here */
   if (!up.length) {
     el.innerHTML = '<div class="mut">No upcoming matches in the current filter window.</div>';
     return;

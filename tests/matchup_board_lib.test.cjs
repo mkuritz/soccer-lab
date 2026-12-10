@@ -57,3 +57,36 @@ t('dayMatches: started from history + upcoming from the board for the day, in ki
   const r = MB.dayMatches(doc, games, 'eng.1', '2026-11-28', NOW); assert.deepStrictEqual(r.map(x => x.id), ['b', 'a', 'u']); assert.strictEqual(r[2].hist, null);
 });
 console.log(n + ' passed');
+
+// ---- PPCA-131: Yesterday / Today / Tomorrow pills
+const K = MB.dayKeys(new Date('2026-12-10T15:00:00Z').getTime());
+t('dayKeys: Eastern-time yesterday / today / tomorrow, also across midnight and month ends', () => {
+  assert.deepStrictEqual(K, { yd: '2026-12-09', today: '2026-12-10', tm: '2026-12-11' });
+  assert.deepStrictEqual(MB.dayKeys(new Date('2026-12-31T23:30:00-05:00').getTime()), { yd: '2026-12-30', today: '2026-12-31', tm: '2027-01-01' });
+  assert.deepStrictEqual(MB.dayKeys(new Date('2026-12-11T03:30:00Z').getTime()), { yd: '2026-12-09', today: '2026-12-10', tm: '2026-12-11' });   // 10:30 PM ET is still Dec 10
+});
+const NOW2 = new Date('2026-12-10T15:00:00Z').getTime();
+const board = { 'eng.1': { name: 'Premier League', games: [{ time: '2026-12-10T20:00:00Z' }, { time: '2026-12-11T20:00:00Z' }, { time: '2026-12-13T15:00:00Z' }, { time: '2026-12-10T12:00:00Z' }] } };
+const idx = { tally: { '2026-12-09': { 'uefa.champions': { goal: {} }, 'eng.1': { goal: {} } }, '2026-12-10': { 'ksa.1': { goal: {} } } },
+  mc: { '2026-12-09': { 'uefa.champions': 7, 'eng.1': 1 }, '2026-12-10': { 'ksa.1': 2 } }, lgn: { 'uefa.champions': 'Champions League', 'ksa.1': 'Saudi Pro League' } };
+t('dayComps: Yesterday lists a competition that has history only (nothing left on the board)', () => {
+  const y = MB.dayComps(board, ['eng.1'], idx, K.yd, K, NOW2);
+  assert.deepStrictEqual(y.map(c => [c.lg, c.name, c.n]), [['eng.1', 'Premier League', 1], ['uefa.champions', 'Champions League', 7]]);
+});
+t('dayComps: Today = upcoming board matches + saved started ones (kicked-off board rows are not double counted)', () => {
+  assert.deepStrictEqual(MB.dayComps(board, ['eng.1'], idx, K.today, K, NOW2).map(c => [c.lg, c.n]), [['eng.1', 1], ['ksa.1', 2]]);   // 12:00Z game already started: excluded from the board count
+});
+t('dayComps: Tomorrow and Later use the board only', () => {
+  assert.deepStrictEqual(MB.dayComps(board, ['eng.1'], idx, K.tm, K, NOW2).map(c => [c.lg, c.n]), [['eng.1', 1]]);
+  assert.deepStrictEqual(MB.dayComps(board, ['eng.1'], idx, 'later', K, NOW2).map(c => [c.lg, c.n]), [['eng.1', 1]]);
+});
+t('dayComps: older index without match counts still lists the competition; empty days give an empty list', () => {
+  assert.deepStrictEqual(MB.dayComps(board, ['eng.1'], { tally: idx.tally }, K.yd, K, NOW2).map(c => c.lg), ['eng.1', 'uefa.champions']);
+  assert.deepStrictEqual(MB.dayComps({}, [], { tally: {} }, K.yd, K, NOW2), []);
+});
+t('matchStatus: frozen final score is used when the feed no longer has the match', () => {
+  assert.deepStrictEqual(MB.matchStatus(undefined, { state: 'final', sc: [2, 1], time: '2026-12-09T20:00:00Z' }, NOW2), { k: 'ft', label: 'FT 1-2' });   // sc = [home, away], label = away-home like the feed
+  assert.deepStrictEqual(MB.matchStatus(undefined, { state: 'final', time: '2026-12-09T20:00:00Z' }, NOW2), { k: 'ft', label: 'FT' });
+  assert.deepStrictEqual(MB.matchStatus({ state: 'post', home: { score: '3' }, away: { score: '0' } }, { state: 'final', sc: [2, 1], time: '2026-12-09T20:00:00Z' }, NOW2), { k: 'ft', label: 'FT 0-3' });   // feed wins
+});
+console.log(n + ' passed (incl. day pills)');

@@ -10,7 +10,8 @@
   /* Match status for a started match. fx = fixture entry from the hub's data/<league>.json ({state:'in'|'post'|'pre', status:"43'"|'FT', home:{score}, away:{score}}) or undefined.
      m = history match ({time, state:'started'|'final'|'nobox'}). Returns {k:'live'|'ft'|'pre', label}. */
   function matchStatus(fx, m, nowMs) {
-    var sc = fx && fx.home && fx.away && fx.home.score != null && fx.away.score != null ? ' ' + fx.away.score + '-' + fx.home.score : '';
+    var sc = fx && fx.home && fx.away && fx.home.score != null && fx.away.score != null ? ' ' + fx.away.score + '-' + fx.home.score
+      : (m && m.state === 'final' && m.sc && m.sc.length === 2 && m.sc[0] != null && m.sc[1] != null ? ' ' + m.sc[1] + '-' + m.sc[0] : '');   // frozen final score (home, away) when the feed no longer lists the match
     var el = m && m.time ? nowMs - new Date(m.time).getTime() : null;
     if (m && m.state === 'final') return { k: 'ft', label: 'FT' + sc };            // graded from the box score: the match is over, whatever a lagging feed says
     if (fx && fx.state === 'post') return { k: 'ft', label: 'FT' + sc };
@@ -71,5 +72,31 @@
     return out.sort(function (a, b) { return new Date(a.time) - new Date(b.time); });
   }
 
-  return { GRADES: GRADES, etDay: etDay, matchStatus: matchStatus, rowBadge: rowBadge, dayList: dayList, counters: counters, frozenRows: frozenRows, dayMatches: dayMatches };
+  /* Day pills (Yesterday / Today / Tomorrow, plus 'later' = every upcoming day after tomorrow). All dates are America/New_York days. */
+  function addDays(d, n) { var x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+  function dayKeys(nowMs) { var t = etDay(nowMs); return { yd: addDays(t, -1), today: t, tm: addDays(t, 1) }; }
+
+  /* Competitions that have something to show on `day` (an ET date string, or 'later'): upcoming matches from the board
+     plus saved (started / finished) matches from the history index. Board competitions keep the board's order; history-only competitions (e.g. a
+     competition that played yesterday and has nothing scheduled for weeks) follow, by name. Returns [{lg, name, n}]. */
+  function dayComps(boardComps, order, idx, day, k, nowMs) {
+    var tally = (idx && idx.tally) || {}, mc = idx && idx.mc, lgn = (idx && idx.lgn) || {}, lgs = (order || []).slice(), extra = [];
+    Object.keys(tally).forEach(function (d) { Object.keys(tally[d] || {}).forEach(function (lg) { if (lgs.indexOf(lg) < 0 && extra.indexOf(lg) < 0) extra.push(lg); }); });
+    var nameOf = function (lg) { return (boardComps && boardComps[lg] && boardComps[lg].name) || lgn[lg] || lg; };
+    extra.sort(function (a, b) { return nameOf(a) < nameOf(b) ? -1 : 1; });
+    return lgs.concat(extra).map(function (lg) {
+      var n = 0, C = boardComps && boardComps[lg];
+      if (C && day !== k.yd) (C.games || []).forEach(function (g) {
+        if (new Date(g.time).getTime() <= nowMs) return;
+        var d = etDay(g.time); if (day === 'later' ? d > k.tm : d === day) n++;
+      });
+      if (day !== 'later') {
+        if (mc && mc[day] && mc[day][lg]) n += mc[day][lg];
+        else if (!mc && tally[day] && tally[day][lg]) n += 1;   // older index without match counts: at least one saved match
+      }
+      return { lg: lg, name: nameOf(lg), n: n };
+    }).filter(function (c) { return c.n > 0; });
+  }
+
+  return { addDays: addDays, dayKeys: dayKeys, dayComps: dayComps, GRADES: GRADES, etDay: etDay, matchStatus: matchStatus, rowBadge: rowBadge, dayList: dayList, counters: counters, frozenRows: frozenRows, dayMatches: dayMatches };
 });
