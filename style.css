@@ -305,3 +305,6 @@ body.lu-lock{overflow:hidden}
 
 body:has(#sl-modal-root.open) #soc-tray.open{z-index:210}
 .slt-pa:empty{display:none}
+/* PPCA-137: subtle marker on chances that rest on little real data */
+.est-pill{display:inline-block;font-size:9.5px;font-weight:700;line-height:1.5;padding:0 6px;margin-left:5px;border-radius:999px;border:1px solid var(--line);background:#182644;color:#9fb0d0;white-space:nowrap;vertical-align:middle;letter-spacing:.2px}
+.sl-win-card .wh>span:first-child{min-width:0}

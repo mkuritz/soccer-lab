@@ -26,6 +26,19 @@ window.SL_OWN_SLIP=true;
 let SLIP=[];try{SLIP=JSON.parse(localStorage.getItem("sl_soccer_slip")||"[]")||[]}catch(e){SLIP=[]}
 function saveSlip(){try{localStorage.setItem("sl_soccer_slip",JSON.stringify(SLIP))}catch(e){}}
 function toAm(p){if(!p||p<=0||p>=1)return"—";return p>=0.5?"-"+Math.round(p/(1-p)*100):"+"+Math.round((1-p)/p*100)}
+/* PPCA-137: honest player chances. p.est (built from real games only) when present; old behaviour otherwise. */
+function estOf(p, mk) {
+  const e = p && p.est;
+  if (mk === "atg" && p && p.pg_src === "model" && p.p_goal > 0) return { p: p.p_goal, t: "m" };
+  if (e && e.t && e[mk] != null) return { p: e[mk], t: e.t, z: !!(e.z && e.z.indexOf(mk) >= 0) };
+  return null;
+}
+function pctTxt(v, z) { if (v == null) return "—"; if (z) return "0%"; const r = Math.round(v * 100); return r < 1 ? "<1%" : r + "%"; }
+function estPill(t) {
+  const m = { s: ["Small sample", "Based on only a few real games"], o: ["Older games", "Based on older games; he has not played in a while"], e: ["Estimate", "No games on record yet; position and competition average"] }[t];
+  return m ? `<span class="est-pill" title="${m[1]}">${m[0]}</span>` : "";
+}
+function lpg(l) { return l && l.pg != null ? l.pg : (l ? l.p_goal : null); }
 function imp(o){if(o==null)return null;const n=Number(o);if(!isFinite(n)||n===0)return null;return n>0?100/(n+100):-n/(-n+100)}
 
 function tabs(){
@@ -466,9 +479,13 @@ function drawPlayerModal() {
   const wSzn = (p.windows && p.windows.Season) || { gp: 0, starts: 0, g: 0, a: 0, gpg: 0, gapg: 0, sotpg: 0, shpg: 0, xgpg: 0 };
   const wL5 = (p.windows && p.windows.L5) || {};
   const wL10 = (p.windows && p.windows.L10) || {};
-  const pGoal = p.p_goal != null && p.p_goal > 0 ? p.p_goal : null;
+  const _eg = estOf(p, "atg");
+  const pGoal = _eg ? _eg.p : (p.p_goal != null && p.p_goal > 0 ? p.p_goal : null);
 
-  const spanArr = (MODAL_STATE.span === "last_szn" ? (p.last_szn || []) : (p.this_szn || [])).slice(-12);
+  const _real = a => (a || []).filter(x => !x.syn);   // games filled from team results (not player data) are not charted
+  const spanAll = MODAL_STATE.span === "last_szn" ? (p.last_szn || []) : (p.this_szn || []);
+  const spanArr = _real(spanAll).slice(-12);
+  const spanHid = spanAll.length - _real(spanAll).length;
   const stKey = MODAL_STATE.stat || "sot";
   const stMeta = {
     g: { lbl: "Goals (1+)", line: 0.5, fn: x => x.g || 0 },
@@ -484,24 +501,32 @@ function drawPlayerModal() {
 
   const pxMap = p.prices || {};
   const rt = (h, n) => (h != null && n > 0 && h <= n) ? h / n : null;
+  const _E = p.est || null;
   const propCards = [
     ["Anytime Goal", "atg", pGoal, wL5.g_hit, wL5.gp, wL10.g_hit, wL10.gp],
     ["1+ Shots on Target", "sot1", rt(wL10.sot1_hit, wL10.gp), wL5.sot1_hit, wL5.gp, wL10.sot1_hit, wL10.gp],
     ["2+ Shots on Target", "sot2", rt(wL10.sot2_hit, wL10.gp), wL5.sot2_hit, wL5.gp, wL10.sot2_hit, wL10.gp],
     ["Anytime Assist", "ast1", (wSzn.gp > 0 && wSzn.gapg != null && wSzn.gpg != null) ? Math.max(0, Math.min(0.95, wSzn.gapg - wSzn.gpg)) : null, null, null, null, null]
-  ].map(([mName, pkKey, ourP, h5, n5, h10, n10]) => {
-    const q = pxMap[pkKey];
+  ].map(([mName, pkKey, ourP0, h5, n5, h10, n10]) => {
+    const _em = pkKey === "atg" ? _eg : estOf(p, pkKey);
+    let ourP = ourP0, zero = false, pill = "";
+    if (_em) {
+      ourP = _em.p; zero = !!_em.z; pill = estPill(_em.t);
+      if (_E && _E.h) { h10 = _E.h[pkKey]; n10 = _E.h.gp; }   // real games only
+    }
+    const q0 = pxMap[pkKey];
+    const q = q0 && !q0.est ? q0 : null;   // a price we built ourselves is not shown as a book price
     const amStr = q && q.odds != null ? (q.odds > 0 ? "+" + q.odds : String(q.odds)) : toAm(ourP);
     const bkStr = q && q.book ? q.book : "Fair Est.";
     const lid = `mprof|${p.aid}|${pkKey}`;
     const inS = SLIP.some(x => x.id === lid);
     const legObj = { id: lid, game: p.team, matchup: p.team, kind: "scorer", aid: String(p.aid), label: `${p.player} (${p.team}) ${mName}`, team: p.team, p: ourP, price: q ? q.odds : null };
     return `<div class="sl-win-card">
-      <div class="wh"><span>${esc(mName)}</span><span style="color:var(--acc2)">${ esc(amStr) } <small class="mut">${esc(bkStr)}</small></span></div>
+      <div class="wh"><span>${esc(mName)}${pill}</span><span style="color:var(--acc2)">${ esc(amStr) } <small class="mut">${esc(bkStr)}</small></span></div>
       <div class="sl-win-bars">
-        <div class="wb"><span class="lbl">Our Chance</span><span class="val">${ourP != null ? Math.round(ourP * 100) + "%" : "—"}</span></div>
+        <div class="wb"><span class="lbl">Our Chance</span><span class="val">${pctTxt(ourP, zero)}</span></div>
         <div class="wb"><span class="lbl">Fair Odds</span><span class="val">${toAm(ourP)}</span></div>
-        ${h10 != null && n10 > 0 ? `<div class="wb"><span class="lbl">L10 Hit</span><span class="val">${h10}/${n10}</span></div>` : (pkKey === "ast1" && wSzn.a != null && wSzn.gp > 0 ? `<div class="wb"><span class="lbl">Season</span><span class="val">${wSzn.a} A</span></div>` : `<div class="wb"><span class="lbl">L10 Hit</span><span class="val mut" style="font-size:11px">Not enough games</span></div>`)}
+        ${h10 != null && n10 > 0 ? `<div class="wb"><span class="lbl">${n10 >= 10 ? "L10 Hit" : "Last " + n10 + " Hit"}</span><span class="val">${h10}/${n10}</span></div>` : (pkKey === "ast1" && wSzn.a != null && wSzn.gp > 0 ? `<div class="wb"><span class="lbl">Season</span><span class="val">${wSzn.a} A</span></div>` : `<div class="wb"><span class="lbl">L10 Hit</span><span class="val mut" style="font-size:11px">Not enough games</span></div>`)}
       </div>
       ${ourP != null || q ? `<button type="button" class="slip-btn ${inS ? "on" : ""}" style="width:100%;margin-top:6px" data-slip='${esc(JSON.stringify(legObj))}'>${inS ? "✓ In Parlay Slip" : "+ Add to Slip"}</button>` : ""}
     </div>`;
@@ -523,6 +548,20 @@ function drawPlayerModal() {
     <td>${o.g_hit}/${o.gp} (${Math.round((o.g_hit / Math.max(1, o.gp)) * 100)}%)</td>
   </tr>`).join("");
 
+  // season cards: real games only when the data carries them (p.est.s); otherwise the original numbers
+  const _S = _E && _E.s;
+  const _f2 = v => String(Math.round(v * 100) / 100);
+  const _noSyn = !(p.this_szn || []).some(x => x.syn);
+  const kpiHTML = _S ? `
+      <div class="sl-kpi"><div class="k">Season Goals</div><div class="v" style="color:var(--acc2)">${_S.g}G</div><div class="s">${_f2(_S.g / _S.gp)}/g (${_S.gp} GP${_S.gs != null ? ", " + _S.gs + " GS" : ""})</div></div>
+      <div class="sl-kpi"><div class="k">Season Assists</div><div class="v">${_S.a}A</div><div class="s">${_f2((_S.g + _S.a) / _S.gp)} G+A/g</div></div>
+      <div class="sl-kpi"><div class="k">Shots on Target</div><div class="v" style="color:var(--acc)">${_f2(_S.sot / _S.gp)}/g</div><div class="s">${_E.h && _E.h.gp > 0 ? (_E.h.gp >= 10 ? "L10" : "Last " + _E.h.gp) + ": " + _E.h.sot1 + "/" + _E.h.gp + " 1+ SOT" : "Not enough games"}</div></div>
+      <div class="sl-kpi"><div class="k">Shot Volume</div><div class="v">${_f2(_S.sh / _S.gp)}/g</div><div class="s">${_noSyn ? (wSzn.xgpg || 0) + " xG/g" : "—"}</div></div>` : `
+      <div class="sl-kpi"><div class="k">Season Goals</div><div class="v" style="color:var(--acc2)">${wSzn.g || 0}G</div><div class="s">${wSzn.gpg || 0}/g (${wSzn.gp || 0} GP, ${wSzn.starts || 0} GS)</div></div>
+      <div class="sl-kpi"><div class="k">Season Assists</div><div class="v">${wSzn.a || 0}A</div><div class="s">${wSzn.gapg || 0} G+A/g</div></div>
+      <div class="sl-kpi"><div class="k">Shots on Target</div><div class="v" style="color:var(--acc)">${wSzn.sotpg != null ? wSzn.sotpg + "/g" : "—"}</div><div class="s">${wL10.gp > 0 && wL10.sot1_hit != null ? "L10: " + wL10.sot1_hit + "/" + wL10.gp + " 1+ SOT" : "Not enough games"}</div></div>
+      <div class="sl-kpi"><div class="k">Shot Volume</div><div class="v">${wSzn.shpg || 0}/g</div><div class="s">${wSzn.xgpg || 0} xG/g</div></div>`;
+
   root.innerHTML = `<div class="sl-modal">
     <button class="sl-modal-close" data-soc-close="1" aria-label="Close">×</button>
     <div class="sl-m-hdr">
@@ -539,11 +578,8 @@ function drawPlayerModal() {
 
     <div class="slt-pa" style="margin:2px 0 10px"></div>
     <div class="sl-kpi-grid">
-      <div class="sl-kpi"><div class="k">Season Goals</div><div class="v" style="color:var(--acc2)">${wSzn.g || 0}G</div><div class="s">${wSzn.gpg || 0}/g (${wSzn.gp || 0} GP, ${wSzn.starts || 0} GS)</div></div>
-      <div class="sl-kpi"><div class="k">Season Assists</div><div class="v">${wSzn.a || 0}A</div><div class="s">${wSzn.gapg || 0} G+A/g</div></div>
-      <div class="sl-kpi"><div class="k">Shots on Target</div><div class="v" style="color:var(--acc)">${wSzn.sotpg != null ? wSzn.sotpg + "/g" : "—"}</div><div class="s">${wL10.gp > 0 && wL10.sot1_hit != null ? "L10: " + wL10.sot1_hit + "/" + wL10.gp + " 1+ SOT" : "Not enough games"}</div></div>
-      <div class="sl-kpi"><div class="k">Shot Volume</div><div class="v">${wSzn.shpg || 0}/g</div><div class="s">${wSzn.xgpg || 0} xG/g</div></div>
-      <div class="sl-kpi"><div class="k">Model Goal %</div><div class="v" style="color:#4ade80">${Math.round(pGoal * 100)}%</div><div class="s">Fair ${toAm(pGoal)}</div></div>
+      ${kpiHTML}
+      <div class="sl-kpi"><div class="k">${_eg && _eg.t === "m" ? "Model Goal %" : "Goal Chance"}</div><div class="v" style="color:#4ade80">${pctTxt(pGoal, _eg && _eg.z)}</div><div class="s">${pGoal != null ? "Fair " + toAm(pGoal) : "—"}${_eg ? estPill(_eg.t) : ""}</div></div>
     </div>
 
     <div class="sl-sec-title"><span>🎯 Calibrated Player Props &amp; Book Prices</span><span class="mut sm">Tap + Add to build SGP</span></div>
@@ -551,8 +587,8 @@ function drawPlayerModal() {
 
     <div class="sl-toggles">
       <div class="sl-btn-grp">
-        <button type="button" class="${MODAL_STATE.span === "this_szn" ? "on" : ""}" data-pm-span="this_szn">2026-27 Season (${(p.this_szn || []).length}G)</button>
-        <button type="button" class="${MODAL_STATE.span === "last_szn" ? "on" : ""}" data-pm-span="last_szn">Prior Season (${(p.last_szn || []).length}G)</button>
+        <button type="button" class="${MODAL_STATE.span === "this_szn" ? "on" : ""}" data-pm-span="this_szn">2026-27 Season (${_real(p.this_szn).length}G)</button>
+        <button type="button" class="${MODAL_STATE.span === "last_szn" ? "on" : ""}" data-pm-span="last_szn">Prior Season (${_real(p.last_szn).length}G)</button>
       </div>
       <div class="sl-btn-grp">
         <button type="button" class="${stKey === "sot" ? "on" : ""}" data-pm-stat="sot">Shots on Target</button>
@@ -577,6 +613,7 @@ function drawPlayerModal() {
           <div class="sl-bar-lbl"><span class="opp">${tmLink(x.opp, x.lg, `${x.at || "vs"}${x.opp}`)}</span><span class="dt">${esc((x.d || "").slice(5))}</span></div>
         </div>`;
       }).join("")}</div>` : `<div class="mut sm" style="padding:10px 0">No match logs in this season window.</div>`}
+      ${spanHid > 0 ? `<div class="mut sm" style="padding:4px 0 0">${spanHid} earlier ${spanHid === 1 ? "game is" : "games are"} not shown: no player stats on record.</div>` : ""}
     </div>
 
     ${splitRows ? `<div class="sl-sec-title"><span>📊 Home / Away &amp; League vs. Cup Splits</span></div>
@@ -627,13 +664,13 @@ function drawTeamModal() {
   </tr>`).join("");
 
   const leadersHTML = (t.leaders || []).map(l => {
-    const amStr = l.price != null ? (l.price > 0 ? "+" + l.price : String(l.price)) : toAm(l.p_goal);
+    const amStr = l.price != null ? (l.price > 0 ? "+" + l.price : String(l.price)) : toAm(lpg(l));
     return `<tr>
       <td><b>${plLink(l.player, l.aid, t.abbr)}</b> <span class="mut sm">${esc(l.pos || "")}</span> ${l.pk ? '<span class="sbadge pk">PK</span>' : ""}</td>
       <td>${l.gp} (${l.starts} GS)</td>
       <td><b style="color:var(--acc2)">${l.g}G · ${l.a}A</b></td>
       <td>${l.sotpg} SOT/g (${l.shpg} SH/g)</td>
-      <td><b style="color:var(--acc)">${l.p_goal ? Math.round(l.p_goal * 100) + "%" : "—"}</b></td>
+      <td><b style="color:var(--acc)">${lpg(l) ? pctTxt(lpg(l)) : "—"}</b>${l.pg != null ? estPill(l.pgt) : ""}</td>
       <td><b>${esc(amStr)}</b></td>
     </tr>`;
   }).join("");
@@ -771,13 +808,13 @@ function openMatchModal(gid) {
       <div class="card" style="margin:0">
         <h3>✈️ ${tmLink(g.away.abbr, mp.lg, `${g.away.name} (${g.away.abbr})`)} Attacking Leaders</h3>
         <table><thead><tr><th>Player</th><th>G · A</th><th>SOT/g</th><th>Goal %</th></tr></thead><tbody>
-          ${aLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.away.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${l.p_goal ? Math.round(l.p_goal * 100) + "%" : "—"}</b></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
+          ${aLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.away.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${lpg(l) ? pctTxt(lpg(l)) : "—"}</b>${l.pg != null ? estPill(l.pgt) : ""}</td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
         </tbody></table>
       </div>
       <div class="card" style="margin:0">
         <h3>🏠 ${tmLink(g.home.abbr, mp.lg, `${g.home.name} (${g.home.abbr})`)} Attacking Leaders</h3>
         <table><thead><tr><th>Player</th><th>G · A</th><th>SOT/g</th><th>Goal %</th></tr></thead><tbody>
-          ${hLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.home.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${l.p_goal ? Math.round(l.p_goal * 100) + "%" : "—"}</b></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
+          ${hLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.home.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${lpg(l) ? pctTxt(lpg(l)) : "—"}</b>${l.pg != null ? estPill(l.pgt) : ""}</td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
         </tbody></table>
       </div>
     </div>
@@ -820,8 +857,8 @@ function renderTacBoard(G) {
       if (mSc && mSc.players && mSc.players[0]) topScorer = mSc.players[0];
     }
     if (!topScorer) {
-      const candL = [...(mp.tH && mp.tH.leaders || []), ...(mp.tA && mp.tA.leaders || [])].sort((a, b) => (b.p_goal || 0) - (a.p_goal || 0));
-      if (candL[0]) topScorer = { player: candL[0].player, aid: candL[0].aid, team: (mp.tH && (mp.tH.leaders || []).includes(candL[0])) ? g.home.abbr : g.away.abbr, p: candL[0].p_goal || null };
+      const candL = [...(mp.tH && mp.tH.leaders || []), ...(mp.tA && mp.tA.leaders || [])].sort((a, b) => (lpg(b) || 0) - (lpg(a) || 0));
+      if (candL[0]) topScorer = { player: candL[0].player, aid: candL[0].aid, team: (mp.tH && (mp.tH.leaders || []).includes(candL[0])) ? g.home.abbr : g.away.abbr, p: lpg(candL[0]) || null };
     }
     return { g, mp, congA, congH, restEdge, highGoal, topScorer };
   });

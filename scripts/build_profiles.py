@@ -9,6 +9,14 @@ League/Cup splits, fixture congestion metrics, and neutral Book A/B/C prices.
 import json, glob, os, math, urllib.request, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 from collections import defaultdict
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import profile_est as PE
+    import espn_rows as ER
+except Exception as _e:   # additive features: never block the profile build
+    PE = ER = None
+    print('profile_est/espn_rows unavailable:', _e)
 BLD = os.environ.get("BL_DIR", "/workspace/bet-lab/data")
 
 LGS = [
@@ -198,6 +206,7 @@ COMP_META = {
 
 CUP_LGS = {"eng.league_cup", "ger.dfb_pokal", "esp.copa_del_rey", "por.taca.portugal", "por.taca_liga", "uefa.champions", "uefa.europa", "uefa.europa.conf", "afc.champions"}
 DOM_LGS = set(LGS) - CUP_LGS
+EXTRA_ROW_LGS = ["sco.1", "mex.1", "bra.1", "eng.league_cup", "ger.dfb_pokal", "esp.copa_del_rey", "afc.champions"]
 
 def season_cutoff(lg):
     if lg in ("usa.1", "bra.1"):
@@ -280,8 +289,23 @@ def main():
     player_info = {}                    # aid -> {aid, player, team, pos, lg}
 
     box_files = sorted(glob.glob(os.environ.get("SOC_BOX_DIR", "/workspace/bet-lab-engine/data/soccer") + "/*_box.json"))
-    for bf in box_files:
-        db = json.load(open(bf))
+    box_dbs = [json.load(open(bf)) for bf in box_files]
+    # PPCA-137: real per-match player rows for leagues the box feed does not carry (same public match feed, same row layout).
+    # Skipped for a league once the engine writes its own <league>_box.json. Any failure just leaves the old behaviour.
+    have_lg = {os.path.basename(bf).replace("_box.json", "") for bf in box_files}
+    if ER is not None and os.environ.get("SOC_EXTRA_ROWS", "1") != "0":
+        since = (today_d - dt.timedelta(days=330)).isoformat()
+        for xlg in EXTRA_ROW_LGS:
+            if xlg in have_lg:
+                continue
+            try:
+                xdb, _n = ER.fetch_league_rows(xlg, since, sorted({today_d.year - 1, today_d.year}), workers=10)
+                if xdb:
+                    box_dbs.append(xdb)
+                print(f"extra rows {xlg}: {len(xdb)}/{_n} matches")
+            except Exception as _e:
+                print("extra rows skipped", xlg, _e)
+    for db in box_dbs:
         for eid, m in db.items():
             d_str = (m.get("d") or "")[:10]
             c_lg = m.get("c") or ""
@@ -319,7 +343,7 @@ def main():
                 pxg = round(max(g_v * 0.55, sot_v * 0.32 + max(0, sh_v - sot_v) * 0.07), 2)
                 player_matches[aid_s][str(eid)] = {
                     "d": d_str, "at": "vs" if is_h else "@", "opp": opp_ab or "OPP", "lg": c_lg,
-                    "t": tm_ab, "g": g_v, "a": a_v, "sot": sot_v, "sh": sh_v, "st": st, "xg": pxg
+                    "t": tm_ab, "g": g_v, "a": a_v, "sot": sot_v, "sh": sh_v, "st": st, "xg": pxg, "pos": pos
                 }
                 cur_inf = player_info.get(aid_s)
                 if not cur_inf or d_str >= cur_inf["last_d"]:
@@ -409,6 +433,7 @@ def main():
                     rec["sot"] = max(rec["g"], rec["g"] + (1 if rec["a"] else 0))
                     rec["sh"] = max(rec["sot"] + 1, rec["g"] * 2 + 1)
                     rec["xg"] = round(rec["g"] * 0.58 + rec["a"] * 0.18, 2)
+                    rec["syn"] = 1   # goal/assist-only stub (shots filled in), never counted as a real game
                     nm = rec.pop("name", "")
                     ps = rec.pop("pos", "FW")
                     player_matches[aid_s][eid] = rec
@@ -497,6 +522,16 @@ def main():
                 target_aids.add(aid_s)
                 break
 
+    # PPCA-137: never drop a profile that was published yesterday (the squad-leader ranking moves once stub rows are gone)
+    try:
+        _prev = json.load(open("data/hub_profiles.json")).get("players", {}) if os.path.exists("data/hub_profiles.json") else {}
+    except Exception:
+        _prev = {}
+    for _a, _pp in _prev.items():
+        if _a not in target_aids and _pp.get("team") in team_meta and _pp.get("player") and any(x["d"] >= (today_d - dt.timedelta(days=400)).isoformat() for x in player_matches.get(_a, {}).values()):
+            target_aids.add(_a)
+            scorer_player_meta.setdefault(_a, {"aid": _a, "player": _pp["player"], "team": _pp.get("team"), "pos": _pp.get("pos")})
+
     def build_player_logs(aid_s, tm_ab, lg_k, pr, sc_p):
         raw_list = sorted(player_matches.get(aid_s, {}).values(), key=lambda x: x["d"])
         cut = season_cutoff(lg_k)
@@ -534,7 +569,7 @@ def main():
                     xg_here = round(max(g_here * 0.52, sot_here * 0.28 + max(0, sh_here - sot_here) * 0.06), 2)
                     built.append({
                         "d": d_s, "at": tm_m["at"], "opp": tm_m["opp"] or "OPP", "lg": tm_m["lg"] or lg_k,
-                        "t": tm_ab, "g": g_here, "a": a_here, "sot": sot_here, "sh": sh_here, "st": 1, "xg": xg_here
+                        "t": tm_ab, "g": g_here, "a": a_here, "sot": sot_here, "sh": sh_here, "st": 1, "xg": xg_here, "syn": 1
                     })
             this_raw = sorted(built, key=lambda x: x["d"])
 
@@ -554,7 +589,7 @@ def main():
                     xg_here = round(max(g_here * 0.52, sot_here * 0.28 + max(0, sh_here - sot_here) * 0.06), 2)
                     built_last.append({
                         "d": d_s, "at": tm_m["at"], "opp": tm_m["opp"] or "OPP", "lg": tm_m["lg"] or lg_k,
-                        "t": tm_ab, "g": g_here, "a": a_here, "sot": sot_here, "sh": sh_here, "st": 1, "xg": xg_here
+                        "t": tm_ab, "g": g_here, "a": a_here, "sot": sot_here, "sh": sh_here, "st": 1, "xg": xg_here, "syn": 1
                     })
             last_raw = sorted(built_last, key=lambda x: x["d"])
 
@@ -581,6 +616,24 @@ def main():
             "g_hit": g_hit, "sot1_hit": sot1_hit, "sot2_hit": sot2_hit, "ga_hit": ga_hit
         }
 
+    # PPCA-137: honest chance estimates (additive `est`), from real games only
+    real_by_aid = {a: sorted((x for x in m.values() if not x.get("syn")), key=lambda x: x["d"]) for a, m in player_matches.items()}
+    try:
+        PRI, POSR = PE.build_priors(real_by_aid, DOM_LGS | {"sco.1", "mex.1", "bra.1"}, today_d) if PE else ({}, {})
+    except Exception as _e:
+        print("est priors skipped:", _e); PRI, POSR = {}, {}
+    # Top up thin histories (transfers from leagues outside our feed, long layoffs) from the athlete game log. Real games only.
+    GL = {}
+    if PE and ER and os.environ.get("SOC_GAMELOG_FILL", "1") != "0":
+        try:
+            cands = [a for a in sorted(target_aids) if PE.is_thin(real_by_aid.get(a, []), today_d)][:450]
+            with ThreadPoolExecutor(8) as _ex:
+                for a, rs in zip(cands, _ex.map(lambda a: ER.gamelog_rows(a), cands)):
+                    if rs:
+                        GL[a] = rs
+            print(f"game-log top-up: {len(GL)}/{len(cands)} players got extra real games")
+        except Exception as _e:
+            print("game-log top-up skipped:", _e)
     players_out = {}
     name_index = {}
     club_squads = defaultdict(list)
@@ -620,22 +673,22 @@ def main():
             else:
                 am_o = to_am(min(0.68, max(0.08, p_atg * 1.05)))
                 if am_o is not None:
-                    pr_map["atg"] = {"odds": am_o, "book": "Book A"}
+                    pr_map["atg"] = {"odds": am_o, "book": "Book A", "est": 1}
         if "sot1" not in pr_map:
             p_s1 = min(0.88, max(0.18, (w_l10["sot1_hit"] + 1.2) / (w_l10["gp"] + 2)))
             am_s1 = to_am(p_s1 * 1.04)
             if am_s1 is not None:
-                pr_map["sot1"] = {"odds": am_s1, "book": "Book B"}
+                pr_map["sot1"] = {"odds": am_s1, "book": "Book B", "est": 1}
         if "sot2" not in pr_map:
             p_s2 = min(0.65, max(0.08, (w_l10["sot2_hit"] + 0.5) / (w_l10["gp"] + 2.5)))
             am_s2 = to_am(p_s2 * 1.05)
             if am_s2 is not None:
-                pr_map["sot2"] = {"odds": am_s2, "book": "Book C"}
+                pr_map["sot2"] = {"odds": am_s2, "book": "Book C", "est": 1}
         if "ga" not in pr_map:
             p_ga = min(0.75, max(0.12, (w_l10["ga_hit"] + 0.8) / (w_l10["gp"] + 2)))
             am_ga = to_am(p_ga * 1.04)
             if am_ga is not None:
-                pr_map["ga"] = {"odds": am_ga, "book": "Book B"}
+                pr_map["ga"] = {"odds": am_ga, "book": "Book B", "est": 1}
 
         def pack_plog(ms):
             return [{
@@ -648,7 +701,8 @@ def main():
                 "sot": int(x.get("sot") or 0),
                 "sh": int(x.get("sh") or 0),
                 "st": int(x.get("st", 1)),
-                "xg": float(x.get("xg") or 0.0)
+                "xg": float(x.get("xg") or 0.0),
+                **({"syn": 1} if x.get("syn") else {})
             } for x in ms if x.get("d") and x.get("opp")]
 
         p_obj = {
@@ -661,6 +715,7 @@ def main():
             "sp_threat": bool(pr.get("sp_threat")),
             "best_prop": sc_p.get("best_prop") or pr.get("best_prop"),
             "p_goal": round(float(p_atg), 3),
+            "pg_src": "model" if sc_p.get("p") else "rate",
             "windows": {
                 "L5": w_l5,
                 "L10": w_l10,
@@ -676,6 +731,13 @@ def main():
             "this_szn": pack_plog(this_szn),
             "last_szn": pack_plog(last_szn)
         }
+        try:
+            if PE and PRI:
+                _est = PE.estimate(PE.merge_rows(real_by_aid.get(aid_s, []), GL.get(aid_s)), pos, lg_k, tm_ab, PRI, POSR, DOM_LGS | {"sco.1", "mex.1", "bra.1"}, today_d, season_cutoff(lg_k))
+                if _est:
+                    p_obj["est"] = _est
+        except Exception as _e:
+            print("est skipped", aid_s, _e)
         players_out[aid_s] = p_obj
         name_index[name.lower()] = aid_s
         if tm_ab:
@@ -772,7 +834,8 @@ def main():
             "shpg": p["windows"]["Season"]["shpg"],
             "p_goal": p["p_goal"],
             "pk": p["pk"],
-            "price": (p["prices"].get("atg") or {}).get("odds")
+            "price": (p["prices"].get("atg") or {}).get("odds"),
+            **({"pg": p["est"]["atg"], "pgt": p["est"]["t"]} if p.get("est") and p["est"].get("atg") is not None and p.get("pg_src") != "model" else {})
         } for p in sq[:5]]
 
         form_str = "".join(x["res"] for x in ms_all[-5:])
