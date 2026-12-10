@@ -188,7 +188,7 @@ function render(){
  const ctxHTML=ctx.length?`<div class="ctx-h">For context</div>`+ctx.map(r=>`<div class="tk ctx"><span class="pill ctx">Lean</span> <b>${esc(r.title)}</b>${r.price!=null?` <b>${r.price>0?"+"+r.price:r.price}</b>`:""} <span class="mut">${esc(r.book||"")} · our chance ${Math.round((r.p||0)*100)}% vs ${Math.round((r.nv||0)*100)}% no-vig · ${esc(r.xi||"")} · ${esc(r.season||"")}</span> <span class="mut">${et(r.start)}</span>${window.LR?LR.tag("soccer",r.aid||"",r.market,r.grade&&r.grade.line!=null?r.grade.line:null,r.player||r.title,"",r.start,r.game||""):""}</div>`).join(""):"";
  const byLgTake=takeByLeagueHTML();
  $("take").innerHTML=(recHTML+ctxHTML+byLgTake)?(recHTML+ctxHTML+byLgTake+`<a href="${BL}sharp.html">All Highlighted in Bet Lab →</a>`):LG!="all"?`<div class="mut">No Highlighted ${esc(lgName)} plays for today's slate${scN(LG)?" (see upcoming Likely Scorers below)":""}. Select <b>All</b> for today's highlights across every league. <a href="${BL}sharp.html">Highlighted in Bet Lab →</a></div>`:`<div class="mut">No Highlighted ${CFG.short} plays have cleared our bar right now. When they do, they show here. <a href="${BL}sharp.html">Highlighted in Bet Lab →</a></div>`;
- {const GC=g=>`<div class="g"><div class="gh"><span class="tm"><img loading="lazy" decoding="async" width="32" height="32" src="${esc(LOGO64(g.away.logo))}" alt="">${esc(g.away.abbr)} ${g.state!="pre"?esc(g.away.score):""}</span><span class="mut">@</span><span class="tm"><img loading="lazy" decoding="async" width="32" height="32" src="${esc(LOGO64(g.home.logo))}" alt="">${esc(g.home.abbr)} ${g.state!="pre"?esc(g.home.score):""}</span><span class="st ${g.state}">${esc(g.status)}</span></div><div class="mut sm">${et(g.date)}${g.venue?" · "+esc(g.venue):""}${g.bc&&g.bc[0]?" · 📺 "+esc(g.bc.filter(Boolean).join(", ")):""}</div>${matchGoalViz(g)}${matchBadges(g)}<ul class="sl">${story(g).map(s=>`<li>${s}</li>`).join("")}</ul>${matchQuickLegs(g)}</div>`,ge=$("games"),tok=window.__gTok=(window.__gTok||0)+1;
+ {const GC=g=>`<div class="g" data-game="${esc(String(g.id))}"><div class="gh"><span class="tm"><img loading="lazy" decoding="async" width="32" height="32" src="${esc(LOGO64(g.away.logo))}" alt="">${esc(g.away.abbr)} ${g.state!="pre"?esc(g.away.score):""}</span><span class="mut">@</span><span class="tm"><img loading="lazy" decoding="async" width="32" height="32" src="${esc(LOGO64(g.home.logo))}" alt="">${esc(g.home.abbr)} ${g.state!="pre"?esc(g.home.score):""}</span><span class="st ${g.state}">${esc(g.status)}</span></div><div class="mut sm">${et(g.date)}${g.venue?" · "+esc(g.venue):""}${g.bc&&g.bc[0]?" · 📺 "+esc(g.bc.filter(Boolean).join(", ")):""}</div>${matchGoalViz(g)}${matchBadges(g)}<ul class="sl">${story(g).map(s=>`<li>${s}</li>`).join("")}</ul>${matchQuickLegs(g)}</div>`,ge=$("games"),tok=window.__gTok=(window.__gTok||0)+1;
  if(!G.length)ge.innerHTML='<div class="mut">No games in the current window.</div>';
  else{const N0=8;ge.innerHTML=G.slice(0,N0).map(GC).join("");let i=N0;
   /* progressive: the rest of the grid is built in small idle batches so no frame blocks; cards are decorated once all are in */
@@ -425,7 +425,10 @@ function findPlayerProfile(aid, name, team) {
     const byTm = all.find(p => p.team === team && normKey(p.player) === nk);
     if (byTm) return byTm;
   }
-  return all.find(p => normKey(p.player) === nk || normKey(p.player).includes(nk)) || null;
+  const exact = all.find(p => normKey(p.player) === nk);
+  if (exact) return exact;
+  const part = nk ? all.filter(p => normKey(p.player).includes(nk)) : [];
+  return part.length === 1 ? part[0] : null;
 }
 
 function findTeamProfile(teamAbbr, nameHint) {
@@ -459,7 +462,7 @@ function drawPlayerModal() {
   const wSzn = (p.windows && p.windows.Season) || { gp: 0, starts: 0, g: 0, a: 0, gpg: 0, gapg: 0, sotpg: 0, shpg: 0, xgpg: 0 };
   const wL5 = (p.windows && p.windows.L5) || {};
   const wL10 = (p.windows && p.windows.L10) || {};
-  const pGoal = p.p_goal || Math.min(0.75, Math.max(0.12, (wSzn.gpg || 0.25) * 0.85));
+  const pGoal = p.p_goal != null && p.p_goal > 0 ? p.p_goal : null;
 
   const spanArr = (MODAL_STATE.span === "last_szn" ? (p.last_szn || []) : (p.this_szn || [])).slice(-12);
   const stKey = MODAL_STATE.stat || "sot";
@@ -476,11 +479,12 @@ function drawPlayerModal() {
   const avgVal = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : "0.00";
 
   const pxMap = p.prices || {};
+  const rt = (h, n) => (h != null && n > 0 && h <= n) ? h / n : null;
   const propCards = [
-    ["Anytime Goal", "atg", pGoal, wL5.g_hit, (wL5.gp || 5), wL10.g_hit, (wL10.gp || 10)],
-    ["1+ Shots on Target", "sot1", Math.min(0.88, Math.max(0.35, (wL10.sot1_hit || 5) / Math.max(1, wL10.gp || 10))), wL5.sot1_hit, (wL5.gp || 5), wL10.sot1_hit, (wL10.gp || 10)],
-    ["2+ Shots on Target", "sot2", Math.min(0.68, Math.max(0.15, (wL10.sot2_hit || 2) / Math.max(1, wL10.gp || 10))), wL5.sot2_hit, (wL5.gp || 5), wL10.sot2_hit, (wL10.gp || 10)],
-    ["Anytime Assist", "ast1", Math.min(0.55, Math.max(0.12, (wSzn.gapg || 0.3) - (wSzn.gpg || 0.15))), null, null, null, null]
+    ["Anytime Goal", "atg", pGoal, wL5.g_hit, wL5.gp, wL10.g_hit, wL10.gp],
+    ["1+ Shots on Target", "sot1", rt(wL10.sot1_hit, wL10.gp), wL5.sot1_hit, wL5.gp, wL10.sot1_hit, wL10.gp],
+    ["2+ Shots on Target", "sot2", rt(wL10.sot2_hit, wL10.gp), wL5.sot2_hit, wL5.gp, wL10.sot2_hit, wL10.gp],
+    ["Anytime Assist", "ast1", (wSzn.gp > 0 && wSzn.gapg != null && wSzn.gpg != null) ? Math.max(0, Math.min(0.95, wSzn.gapg - wSzn.gpg)) : null, null, null, null, null]
   ].map(([mName, pkKey, ourP, h5, n5, h10, n10]) => {
     const q = pxMap[pkKey];
     const amStr = q && q.odds != null ? (q.odds > 0 ? "+" + q.odds : String(q.odds)) : toAm(ourP);
@@ -491,11 +495,11 @@ function drawPlayerModal() {
     return `<div class="sl-win-card">
       <div class="wh"><span>${esc(mName)}</span><span style="color:var(--acc2)">${ esc(amStr) } <small class="mut">${esc(bkStr)}</small></span></div>
       <div class="sl-win-bars">
-        <div class="wb"><span class="lbl">Our Chance</span><span class="val">${Math.round(ourP * 100)}%</span></div>
+        <div class="wb"><span class="lbl">Our Chance</span><span class="val">${ourP != null ? Math.round(ourP * 100) + "%" : "—"}</span></div>
         <div class="wb"><span class="lbl">Fair Odds</span><span class="val">${toAm(ourP)}</span></div>
-        ${h10 != null ? `<div class="wb"><span class="lbl">L10 Hit</span><span class="val">${h10}/${n10}</span></div>` : `<div class="wb"><span class="lbl">Season</span><span class="val">${wSzn.a || 0} A</span></div>`}
+        ${h10 != null && n10 > 0 ? `<div class="wb"><span class="lbl">L10 Hit</span><span class="val">${h10}/${n10}</span></div>` : (pkKey === "ast1" && wSzn.a != null && wSzn.gp > 0 ? `<div class="wb"><span class="lbl">Season</span><span class="val">${wSzn.a} A</span></div>` : `<div class="wb"><span class="lbl">L10 Hit</span><span class="val mut" style="font-size:11px">Not enough games</span></div>`)}
       </div>
-      <button type="button" class="slip-btn ${inS ? "on" : ""}" style="width:100%;margin-top:6px" data-slip='${esc(JSON.stringify(legObj))}'>${inS ? "✓ In Parlay Slip" : "+ Add to Slip"}</button>
+      ${ourP != null || q ? `<button type="button" class="slip-btn ${inS ? "on" : ""}" style="width:100%;margin-top:6px" data-slip='${esc(JSON.stringify(legObj))}'>${inS ? "✓ In Parlay Slip" : "+ Add to Slip"}</button>` : ""}
     </div>`;
   }).join("");
 
@@ -532,7 +536,7 @@ function drawPlayerModal() {
     <div class="sl-kpi-grid">
       <div class="sl-kpi"><div class="k">Season Goals</div><div class="v" style="color:var(--acc2)">${wSzn.g || 0}G</div><div class="s">${wSzn.gpg || 0}/g (${wSzn.gp || 0} GP, ${wSzn.starts || 0} GS)</div></div>
       <div class="sl-kpi"><div class="k">Season Assists</div><div class="v">${wSzn.a || 0}A</div><div class="s">${wSzn.gapg || 0} G+A/g</div></div>
-      <div class="sl-kpi"><div class="k">Shots on Target</div><div class="v" style="color:var(--acc)">${wSzn.sotpg || 0}/g</div><div class="s">L10: ${wL10.sot1_hit || 0}/${wL10.gp || 0} 1+ SOT</div></div>
+      <div class="sl-kpi"><div class="k">Shots on Target</div><div class="v" style="color:var(--acc)">${wSzn.sotpg != null ? wSzn.sotpg + "/g" : "—"}</div><div class="s">${wL10.gp > 0 && wL10.sot1_hit != null ? "L10: " + wL10.sot1_hit + "/" + wL10.gp + " 1+ SOT" : "Not enough games"}</div></div>
       <div class="sl-kpi"><div class="k">Shot Volume</div><div class="v">${wSzn.shpg || 0}/g</div><div class="s">${wSzn.xgpg || 0} xG/g</div></div>
       <div class="sl-kpi"><div class="k">Model Goal %</div><div class="v" style="color:#4ade80">${Math.round(pGoal * 100)}%</div><div class="s">Fair ${toAm(pGoal)}</div></div>
     </div>
@@ -617,7 +621,7 @@ function drawTeamModal() {
   </tr>`).join("");
 
   const leadersHTML = (t.leaders || []).map(l => {
-    const amStr = l.price != null ? (l.price > 0 ? "+" + l.price : String(l.price)) : toAm(l.p_goal || 0.25);
+    const amStr = l.price != null ? (l.price > 0 ? "+" + l.price : String(l.price)) : toAm(l.p_goal);
     return `<tr>
       <td><b>${plLink(l.player, l.aid, t.abbr)}</b> <span class="mut sm">${esc(l.pos || "")}</span> ${l.pk ? '<span class="sbadge pk">PK</span>' : ""}</td>
       <td>${l.gp} (${l.starts} GS)</td>
@@ -761,13 +765,13 @@ function openMatchModal(gid) {
       <div class="card" style="margin:0">
         <h3>✈️ ${tmLink(g.away.abbr, mp.lg, `${g.away.name} (${g.away.abbr})`)} Attacking Leaders</h3>
         <table><thead><tr><th>Player</th><th>G · A</th><th>SOT/g</th><th>Goal %</th></tr></thead><tbody>
-          ${aLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.away.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${Math.round((l.p_goal || 0.25) * 100)}%</b></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
+          ${aLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.away.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${l.p_goal ? Math.round(l.p_goal * 100) + "%" : "—"}</b></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
         </tbody></table>
       </div>
       <div class="card" style="margin:0">
         <h3>🏠 ${tmLink(g.home.abbr, mp.lg, `${g.home.name} (${g.home.abbr})`)} Attacking Leaders</h3>
         <table><thead><tr><th>Player</th><th>G · A</th><th>SOT/g</th><th>Goal %</th></tr></thead><tbody>
-          ${hLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.home.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${Math.round((l.p_goal || 0.25) * 100)}%</b></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
+          ${hLeaders.map(l => `<tr><td><b>${plLink(l.player, l.aid, g.home.abbr)}</b></td><td>${l.g}G · ${l.a}A</td><td>${l.sotpg}</td><td><b>${l.p_goal ? Math.round(l.p_goal * 100) + "%" : "—"}</b></td></tr>`).join("") || '<tr><td colspan="4" class="mut">Tap club name above for full squad.</td></tr>'}
         </tbody></table>
       </div>
     </div>
@@ -811,7 +815,7 @@ function renderTacBoard(G) {
     }
     if (!topScorer) {
       const candL = [...(mp.tH && mp.tH.leaders || []), ...(mp.tA && mp.tA.leaders || [])].sort((a, b) => (b.p_goal || 0) - (a.p_goal || 0));
-      if (candL[0]) topScorer = { player: candL[0].player, aid: candL[0].aid, team: (mp.tH && (mp.tH.leaders || []).includes(candL[0])) ? g.home.abbr : g.away.abbr, p: candL[0].p_goal || 0.38 };
+      if (candL[0]) topScorer = { player: candL[0].player, aid: candL[0].aid, team: (mp.tH && (mp.tH.leaders || []).includes(candL[0])) ? g.home.abbr : g.away.abbr, p: candL[0].p_goal || null };
     }
     return { g, mp, congA, congH, restEdge, highGoal, topScorer };
   });
@@ -845,7 +849,7 @@ function renderTacBoard(G) {
       <td><b>${mp.lamA.toFixed(2)} – ${mp.lamH.toFixed(2)}</b> <span class="mut sm">(${(mp.lamA + mp.lamH).toFixed(1)})</span></td>
       <td><div class="p1x2"><span class="${mp.pA >= mp.pH ? "hi" : ""}">2: ${Math.round(mp.pA * 100)}%</span><span class="${mp.pD >= 0.26 ? "hi" : ""}">X: ${Math.round(mp.pD * 100)}%</span><span class="${mp.pH > mp.pA ? "hi" : ""}">1: ${Math.round(mp.pH * 100)}%</span></div></td>
       <td><b>${Math.round(mp.pO25 * 100)}%</b> O2.5 · <b>${Math.round(mp.pBTTS * 100)}%</b> BTTS</td>
-      <td>${topScorer ? `${plLink(topScorer.player, topScorer.aid, topScorer.team)} <span class="mut sm">(${tmLink(topScorer.team, mp.lg)})</span> <b style="color:var(--acc2)">${Math.round((topScorer.p || 0.35) * 100)}%</b>` : '<span class="mut sm">—</span>'}</td>
+      <td>${topScorer ? `${plLink(topScorer.player, topScorer.aid, topScorer.team)} <span class="mut sm">(${tmLink(topScorer.team, mp.lg)})</span> <b style="color:var(--acc2)">${(topScorer.p ? Math.round(topScorer.p * 100) + "%" : "—")}</b>` : '<span class="mut sm">—</span>'}</td>
       <td><button type="button" class="slip-btn" data-soc-match="${esc(g.id)}">📊 Breakdown</button></td>
     </tr>`;
   }).join("")}</tbody></table></div>`;
@@ -902,8 +906,8 @@ function decorateClickableNames() {
   // 3. Decorate Match Cards (#games)
   const gamesEl = $("games");
   if (gamesEl && G.length) {
-    gamesEl.querySelectorAll(".g").forEach((card, idx) => {
-      const g = G[idx];
+    gamesEl.querySelectorAll(".g").forEach((card) => {
+      const g = card.dataset.game ? G.find(x => String(x.id) === card.dataset.game) : null;
       if (!g) return;
       const lg = g._lg || LG;
       const tms = card.querySelectorAll(".gh .tm");
