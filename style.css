@@ -302,3 +302,6 @@ body.lu-lock{overflow:hidden}
 
 /* mobile: let the two-column page grid shrink to the screen so cards (and the Lineups pill) are not pushed off the right edge */
 .lay>div{min-width:0}
+
+body:has(#sl-modal-root.open) #soc-tray.open{z-index:210}
+.slt-pa:empty{display:none}

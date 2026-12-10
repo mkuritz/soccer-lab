@@ -22,6 +22,7 @@ function applyLiveOverlay(games){
   }
  });
 }
+window.SL_OWN_SLIP=true;
 let SLIP=[];try{SLIP=JSON.parse(localStorage.getItem("sl_soccer_slip")||"[]")||[]}catch(e){SLIP=[]}
 function saveSlip(){try{localStorage.setItem("sl_soccer_slip",JSON.stringify(SLIP))}catch(e){}}
 function toAm(p){if(!p||p<=0||p>=1)return"—";return p>=0.5?"-"+Math.round(p/(1-p)*100):"+"+Math.round((1-p)/p*100)}
@@ -343,7 +344,10 @@ document.addEventListener("click",e=>{
    const idx=SLIP.findIndex(x=>x.id==leg.id);
    if(idx>=0)SLIP.splice(idx,1);
    else if(SLIP.length<6)SLIP.push(leg);
+   else if(window.SLTray)SLTray.toast("Slip is full (6 legs). Remove one to add another");
    saveSlip();render();
+   if(MODAL_STATE.kind==="player"&&$("sl-modal-root")&&$("sl-modal-root").classList.contains("open")){const sc=$("sl-modal-root").scrollTop;drawPlayerModal();$("sl-modal-root").scrollTop=sc}
+   if(window.SLTray)SLTray.toast(SLIP.some(x=>x.id==leg.id)?"✓ Added to slip: "+leg.label:"Removed from slip");
   }catch(err){}
   return;
  }
@@ -533,6 +537,7 @@ function drawPlayerModal() {
       </div>
     </div>
 
+    <div class="slt-pa" style="margin:2px 0 10px"></div>
     <div class="sl-kpi-grid">
       <div class="sl-kpi"><div class="k">Season Goals</div><div class="v" style="color:var(--acc2)">${wSzn.g || 0}G</div><div class="s">${wSzn.gpg || 0}/g (${wSzn.gp || 0} GP, ${wSzn.starts || 0} GS)</div></div>
       <div class="sl-kpi"><div class="k">Season Assists</div><div class="v">${wSzn.a || 0}A</div><div class="s">${wSzn.gapg || 0} G+A/g</div></div>
@@ -577,6 +582,7 @@ function drawPlayerModal() {
     ${splitRows ? `<div class="sl-sec-title"><span>📊 Home / Away &amp; League vs. Cup Splits</span></div>
     <div class="wrap"><table><thead><tr><th>Split Window</th><th>Matches (GS)</th><th>G · A</th><th>SOT/g</th><th>Shots/g</th><th>xG/g</th><th>Scored 1+ Goal</th></tr></thead><tbody>${splitRows}</tbody></table></div>` : ""}
   </div>`;
+  { const pa = root.querySelector(".slt-pa"); if (pa && window.SLTray) SLTray.mount(pa, { sport: "soccer", aid: String(p.aid), name: p.player, team: p.team, lab: "soccerlab" }); }
 }
 
 function openTeamModal(teamAbbr, lgHint) {
