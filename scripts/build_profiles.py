@@ -227,7 +227,7 @@ def to_am(p):
         return None
     return -int(round(p / (1 - p) * 100)) if p >= 0.5 else int(round((1 - p) / p * 100))
 
-def build_teams_lg(lgs, teams_out, data_dir="data"):
+def _build_teams_lg(lgs, teams_out, data_dir="data"):
     """Additive league-keyed club index for abbreviations shared by more than one club (BUR = Burnley and Buriram United).
     Returns {"<league>|<abbr>": {abbr, name, id, logo, dom_lg, standings, owner, lite}} for collided abbreviations only.
     owner=True when that club is the one already stored under the plain teams[abbr] key (full profile); the others are lite
@@ -270,6 +270,15 @@ def build_teams_lg(lgs, teams_out, data_dir="data"):
         own = str((teams_out.get(ab) or {}).get("id") or "") == e["id"]
         out["%s|%s" % (lg, ab)] = dict(e, owner=own, lite=not own)
     return out
+
+
+def build_teams_lg(lgs, teams_out, data_dir="data"):
+    """Fail-open wrapper: any problem building the league index returns {} so the profile build is never blocked."""
+    try:
+        return _build_teams_lg(lgs, teams_out, data_dir)
+    except Exception as e:
+        print("teams_lg skipped:", e)
+        return {}
 
 
 def main():
