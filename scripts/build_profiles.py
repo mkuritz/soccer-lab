@@ -227,6 +227,51 @@ def to_am(p):
         return None
     return -int(round(p / (1 - p) * 100)) if p >= 0.5 else int(round((1 - p) / p * 100))
 
+def build_teams_lg(lgs, teams_out, data_dir="data"):
+    """Additive league-keyed club index for abbreviations shared by more than one club (BUR = Burnley and Buriram United).
+    Returns {"<league>|<abbr>": {abbr, name, id, logo, dom_lg, standings, owner, lite}} for collided abbreviations only.
+    owner=True when that club is the one already stored under the plain teams[abbr] key (full profile); the others are lite
+    entries with their own name, crest and table row. Plain teams[abbr] keys are unchanged (old lookup still works)."""
+    reg = {}
+    for lg in lgs:
+        p = os.path.join(data_dir, "%s.json" % lg)
+        if not os.path.exists(p):
+            continue
+        try:
+            d = json.load(open(p))
+        except Exception:
+            continue
+        def put(ab, cid, name, logo, st=None):
+            if not ab or not cid:
+                return
+            e = reg.setdefault((lg, ab), {"abbr": ab, "name": name or ab, "id": str(cid), "logo": logo or "", "dom_lg": lg, "standings": {}})
+            if name and e["name"] == ab:
+                e["name"] = name
+            if logo and not e["logo"]:
+                e["logo"] = logo
+            if st is not None:
+                e["standings"][lg] = st
+        for s in d.get("standings", []) or []:
+            stv = s.get("st") or {}
+            put(s.get("team"), s.get("id"), s.get("name"), s.get("logo"),
+                {"rank": int(stv.get("rank")) if str(stv.get("rank") or "").isdigit() else None,
+                 "pts": int(float(stv.get("points") or 0)), "overall": stv.get("overall") or ""})
+        for g in d.get("games", []) or []:
+            for k in ("home", "away"):
+                sd = g.get(k) or {}
+                put(sd.get("abbr"), sd.get("id"), sd.get("name"), sd.get("logo"))
+    ids = {}
+    for (lg, ab), e in reg.items():
+        ids.setdefault(ab, set()).add(e["id"])
+    out = {}
+    for (lg, ab), e in reg.items():
+        if len(ids.get(ab, ())) < 2:
+            continue
+        own = str((teams_out.get(ab) or {}).get("id") or "") == e["id"]
+        out["%s|%s" % (lg, ab)] = dict(e, owner=own, lite=not own)
+    return out
+
+
 def main():
     now_dt = dt.datetime.now(dt.timezone.utc)
     today_str = (now_dt - dt.timedelta(hours=4)).strftime("%Y-%m-%d")
@@ -871,6 +916,7 @@ def main():
     out = {
         "updated": now_dt.strftime("%Y-%m-%dT%H:%MZ"),
         "teams": teams_out,
+        "teams_lg": build_teams_lg(LGS, teams_out),
         "players": players_out,
         "name_index": name_index,
         "comp_meta": COMP_META

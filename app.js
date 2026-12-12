@@ -448,10 +448,14 @@ function findPlayerProfile(aid, name, team) {
   return part.length === 1 ? part[0] : null;
 }
 
-function findTeamProfile(teamAbbr, nameHint) {
+function findTeamProfile(teamAbbr, nameHint, lg) {
   const P = window.SOC_PROFILES;
   if (!P || !P.teams) return null;
   const k = String(teamAbbr || "").toUpperCase().trim();
+  // League-aware lookup (additive): an abbreviation shared by clubs in different leagues (BUR = Burnley / Buriram United)
+  // resolves through teams_lg["<league>|<abbr>"]. Missing index or league = the old abbreviation-only lookup.
+  const lk = lg && P.teams_lg ? P.teams_lg[String(lg).toLowerCase() + "|" + k] : null;
+  if (lk) return lk.owner && P.teams[k] ? P.teams[k] : lk;
   if (P.teams[k]) return P.teams[k];
   const nk = normKey(nameHint || teamAbbr);
   return Object.values(P.teams).find(t => normKey(t.name) === nk || normKey(t.abbr) === nk) || null;
@@ -474,7 +478,7 @@ function drawPlayerModal() {
   const p = MODAL_STATE.p;
   if (!p) return;
   const root = ensureModalRoot();
-  const T = findTeamProfile(p.team);
+  const T = findTeamProfile(p.team, null, p.lg);
   const logo = T && T.logo ? `<img class="crest" src="${esc(LOGO64(T.logo))}" alt="">` : "";
   const wSzn = (p.windows && p.windows.Season) || { gp: 0, starts: 0, g: 0, a: 0, gpg: 0, gapg: 0, sotpg: 0, shpg: 0, xgpg: 0 };
   const wL5 = (p.windows && p.windows.L5) || {};
@@ -623,8 +627,15 @@ function drawPlayerModal() {
 }
 
 function openTeamModal(teamAbbr, lgHint) {
-  const t = findTeamProfile(teamAbbr);
+  const t = findTeamProfile(teamAbbr, null, lgHint);
   const root = ensureModalRoot();
+  if (t && t.lite) {   // club that shares its abbreviation with another club: show its own name, crest and table row, never the other club's data
+    const st = (t.standings || {})[t.dom_lg] || null;
+    const logo = t.logo ? '<img class="crest" src="' + esc(LOGO64(t.logo)) + '" alt="">' : "";
+    root.innerHTML = '<div class="sl-modal"><button class="sl-modal-close" data-soc-close="1">×</button><div class="sl-m-hdr">' + logo + '<div><h3 class="sl-m-title">' + esc(t.name || teamAbbr) + '</h3><div class="sl-m-sub">' + esc(t.abbr || teamAbbr) + (st && st.rank ? " · #" + esc(st.rank) + " · " + esc(st.pts) + " pts · " + esc(st.overall || "") : "") + '</div></div></div><div class="mut">Full club splits for ' + esc(t.name || teamAbbr) + ' are not built yet.</div></div>';
+    root.classList.add("open");
+    return;
+  }
   if (!t) {
     root.innerHTML = `<div class="sl-modal"><button class="sl-modal-close" data-soc-close="1">×</button><div class="sl-m-hdr"><h3 class="sl-m-title">${esc(teamAbbr || "Club Profile")}</h3></div><div class="mut">Detailed club profile not available for ${esc(teamAbbr)}.</div></div>`;
     root.classList.add("open");
