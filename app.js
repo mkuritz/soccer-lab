@@ -1100,10 +1100,13 @@ function lvMin(c){if(!c)return null;const m=String(c).match(/(\d+)'(?:\s*\+\s*(\
 function pAtLeast(lam,k){if(k<=0)return 1;let t=Math.exp(-lam),c=t;for(let i=1;i<k;i++){t*=lam/i;c+=t}return Math.max(0,1-c)}
 function lamFor(q,k){let lo=0,hi=12;for(let i=0;i<50;i++){const mid=(lo+hi)/2;pAtLeast(mid,k)<q?lo=mid:hi=mid}return (lo+hi)/2}
 function liveHead(m){const L=LIVE[m.game];if(!L||L.state!="in")return"";return `<span class="lv-badge">● LIVE ${esc(L.score)}${L.clock?" · "+esc(L.clock):""}</span>`}
+/* Minutes left in regulation for the live goal chance. Halftime = 45 (second half still to play); otherwise 90 minus the clock
+   (first half included: at 12' there are 78 minutes left, not 45). Stoppage time floors at 0. Unknown clock = null. */
+function liveMinLeft(L){if(!L||L.min==null)return null;if(L.half)return 45;return Math.max(0,90-L.min)}
 function liveStrip(m,p){
  const L=LIVE[m.game];if(!L||L.state!="in")return"";
  const P=(L.pl||{})[String(p.aid)];
- const left=L.min==null?null:(L.half||L.period===1?45:Math.max(0,90-L.min));
+ const left=liveMinLeft(L);
  const chips=[];let take="",cls="";
  if(P){
   if(P.g!=null)chips.push(`${P.g} G`);
