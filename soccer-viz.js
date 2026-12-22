@@ -6,9 +6,13 @@
 const VIEWS={'viz-shotmap':'Shot Map','viz-xgflow':'xG Flow','viz-zones':'Attack Zones'};
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const F=(v,d=2)=>v==null||!isFinite(v)?'–':(+v).toFixed(d);const P=v=>v==null||!isFinite(v)?'–':(v*100).toFixed(1)+'%';
-const SAFE=/^(?:events\/\d{1,12}|hub_profiles|recaps\/index|recaps\/\d{4}-\d{2}-\d{2}|[a-z]{2,4}\.[a-z0-9_.]{1,24})$/;
+const SAFE=/^(?:events\/\d{1,12}|hub_profiles|meta|recaps\/index|recaps\/\d{4}-\d{2}-\d{2}|[a-z]{2,4}\.[a-z0-9_.]{1,24})$/;
 const J=k=>SAFE.test(k)?fetch(`./data/${k}.json`).then(r=>r.ok?r.json():null).catch(()=>null):Promise.resolve(null);
-let PR=null,GAMES=null,RECAPS=null,root=null,PRN='',EV=null;
+let PR=null,GAMES=null,RECAPS=null,root=null,PRN='',EV=null,META=null;
+/* Event files are only requested when the hub snapshot says they are published (data/meta.json events list or events_published:true).
+   With no published event files the request is skipped, so no 404 is logged and the panels keep their unavailable state. */
+const evPublished=id=>{if(!META)return false;const L=META.events;if(Array.isArray(L))return L.map(String).includes(String(id));if(L&&typeof L==='object')return Array.isArray(L.games)?L.games.map(String).includes(String(id)):L.published===true;return META.events_published===true};
+const hubStamp=()=>{const ts=[META&&META.updated,PR&&PR.updated].filter(t=>t&&!isNaN(Date.parse(t)));if(!ts.length)return'timestamp unavailable';const t=ts.sort((a,b)=>Date.parse(b)-Date.parse(a))[0];return new Date(t).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})+' ET'}
 /* Event-feed integration point (see EVENT_CONTRACT.md). EV stays null until a verified adapter writes data/events/<game_id>.json. */
 const evOk=e=>e&&e.schema==='sl-soccer-events/1'&&Array.isArray(e.shots)&&e.source&&e.source.license_ok===true;
 function evDots(ab){if(!EV)return'';const sh=EV.shots.filter(x=>x.team===ab&&x.x>=0&&x.x<=105&&x.y>=0&&x.y<=68);return `<svg class="vz-ev" viewBox="-2 -2 109 72" style="position:absolute;inset:0" aria-label="${sh.length} located shots">${sh.map(x=>`<circle cx="${x.x}" cy="${x.y}" r="${(0.8+Math.sqrt(x.xg||0)*3).toFixed(2)}" fill="${x.outcome==='goal'?'#3ee6a8':'none'}" stroke="#3ee6a8" stroke-width=".3"><title>${E(x.minute+"' "+(x.player||'')+' xG '+(x.xg??'–'))}</title></circle>`).join('')}</svg>`}const st={team:'',game:'',win:'L10',side:'home',rgame:'',src:'hub'};
@@ -60,7 +64,7 @@ function agg(L){const n=L.length,s=k=>L.reduce((a,x)=>a+(typeof x[k]==='number'?
  const sh=s('sh'),g=s('gf');return{n,gf:g/n,ga:s('ga')/n,sh:sh/n,sot:s('sot')/n,conv:sh?g/sh:null,acc:sh?s('sot')/sh:null}}
 const imp=o=>typeof o!=='number'||!isFinite(o)||Math.abs(o)<100?null:o>0?100/(o+100):-o/(-o+100);
 async function load(){if(PR)return;const lg=(window.HUB&&HUB.leagues||[]).map(l=>l[0]).filter(k=>k!=='all');
- const [pr,idx,...ls]=await Promise.all([J('hub_profiles'),J('recaps/index'),...lg.map(k=>J(k))]);PR=pr||{teams:{}};
+ const [pr,idx,mt,...ls]=await Promise.all([J('hub_profiles'),J('recaps/index'),J('meta'),...lg.map(k=>J(k))]);PR=pr||{teams:{}};META=mt||null;
  const vp=new URLSearchParams(location.search).get('vzplayer');if(vp&&/^\d{1,10}$/.test(vp)&&PR.players&&Object.hasOwn(PR.players,vp)){const pl=PR.players[vp];PRN=pl.player;st._club=pl.team}
  const now=Date.now()-3*36e5;GAMES=ls.flatMap((d,i)=>((d&&d.games)||[]).map(g=>Object.assign({_lg:lg[i]},g))).filter(g=>g.state==='pre'&&Date.parse(g.date)>=now).sort((a,b)=>a.date<b.date?-1:1);
  const days=((idx&&idx.days)||[]).slice(-5).reverse();const R=await Promise.all(days.map(d=>J('recaps/'+d)));
@@ -106,11 +110,11 @@ function zones(){const g=curGame();if(!g)return '<div class="vz-card">No upcomin
 function paint(html){const doc=new DOMParser().parseFromString('<body>'+html+'</body>','text/html');doc.querySelectorAll('script,iframe,object,embed').forEach(n=>n.remove());root.replaceChildren(...doc.body.childNodes)}
 async function show(){const v=location.hash.slice(1);const on=Object.hasOwn(VIEWS,v);document.body.classList.toggle('viz-on',on);if(!root)return;root.hidden=!on;if(!on)return;
  root.innerHTML='<div class="vz-card">Loading recorded data…</div>';try{await load()}catch(e){}
- const g0=v==='viz-xgflow'?null:curGame();EV=null;if(g0&&/^\d{1,12}$/.test(String(g0.id))){const e=await J('events/'+g0.id);EV=evOk(e)?e:null}
+ const g0=v==='viz-xgflow'?null:curGame();EV=null;if(g0&&/^\d{1,12}$/.test(String(g0.id))&&evPublished(g0.id)){const e=await J('events/'+g0.id);EV=evOk(e)?e:null}
  const RS=window.SL_RESEARCH_EVENTS&&window.SoccerVizResearch?window.SoccerVizResearch:null;if(!RS)st.src='hub';
  const srcSeg=RS?`<div class="vz-ctl">${seg('src',[['hub','Current hub data'],['res','Historical sample']])}</div>`:'';
  const body=srcSeg+(RS&&st.src==='res'?RS.render(v,st,{pitch,E,NA,seg,F,P}):v==='viz-shotmap'?shotmap():v==='viz-xgflow'?flow():zones());
- paint(`<nav class="vz-tabs" aria-label="Soccer visuals">${Object.entries(VIEWS).map(([k,l])=>`<a href="#${k}"${k===v?' aria-current="page"':''}>${l}</a>`).join('')}</nav>${body}<div class="vz-mut">Recorded snapshots (hub data ${E(PR&&PR.updated&&!isNaN(Date.parse(PR.updated))?new Date(PR.updated).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})+' ET':'timestamp unavailable')}), not live prices. Informational only.</div>`)}
+ paint(`<nav class="vz-tabs" aria-label="Soccer visuals">${Object.entries(VIEWS).map(([k,l])=>`<a href="#${k}"${k===v?' aria-current="page"':''}>${l}</a>`).join('')}</nav>${body}<div class="vz-mut">Recorded snapshots (hub data ${E(hubStamp())}), not live prices. Informational only.</div>`)}
 function init(){if(!document.getElementById('svcss'))document.head.insertAdjacentHTML('beforeend',CSS);const hd=document.querySelector('.w>header');root=document.createElement('section');root.id='viz-root';root.hidden=true;root.setAttribute('aria-live','polite');(hd?hd.after(root):document.body.prepend(root));
  root.addEventListener('change',e=>{const k=e.target.dataset.k;if(k){st[k]=e.target.value;show().then(()=>{const n=root.querySelector(`select[data-k="${k}"]`);n&&n.focus()})}});
  root.addEventListener('click',e=>{const shot=e.target.closest('[data-shot]');if(shot){st.rshot=shot.dataset.shot;show().then(()=>{const n=Array.from(root.querySelectorAll('[data-shot]')).find(x=>x.dataset.shot===st.rshot);n&&n.focus()});return}const b=e.target.closest('button[data-k]');if(b){st[b.dataset.k]=b.dataset.v;show().then(()=>{const n=root.querySelector(`button[data-k="${b.dataset.k}"][data-v="${b.dataset.v}"]`);n&&n.focus()})}});

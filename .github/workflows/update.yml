@@ -21,6 +21,9 @@ jobs:
       - run: python scripts/scorers.py || echo 'scorers failed, keeping last file'
         env:
           SL_BACKUP_KEY: ${{ secrets.SL_BACKUP_KEY }}
+      - name: High Hurdles (real match logs; display only; rebuilt on every data run so finished matches roll off even when the overnight build is missed)
+        continue-on-error: true
+        run: python scripts/high_hurdles.py || python scripts/high_hurdles.py --rollover || echo 'high hurdles failed, keeping last file'
       - name: Lineups data for the Lineups pop-up (display only; a failure keeps the previous file)
         continue-on-error: true
         timeout-minutes: 6

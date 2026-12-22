@@ -34,6 +34,21 @@ def main():
                         l10=[h10, len(l10)], l5=[sum(map(f, l5)), len(l5)], all=[sum(map(f, logs)), len(logs)],
                         last=[{"d": r["d"], "opp": r.get("opp"), "g": r.get("g"), "a": r.get("a"), "sh": r.get("sh"), "sot": r.get("sot")} for r in l5]))
     rows.sort(key=lambda r: (-r["l10"][0] / r["l10"][1], -r["l5"][0], r["start"]))
+    if not rows and os.path.exists(os.path.join(D, "high_hurdles.json")):
+        # Inputs missing or unreadable: never blank the board; just roll finished matches off the last good file.
+        rollover(); return
     json.dump({"updated": now, "rule": "cleared in 3+ of last 10 starts (min 6 starts logged)", "rows": rows}, open(os.path.join(D, "high_hurdles.json"), "w"))
     print(len(rows), "rows")
-if __name__ == "__main__": main()
+def rollover():
+    """Date rollover without rebuilding: drop rows whose kickoff has passed from the existing file. Keeps 'updated' as is."""
+    p = os.path.join(D, "high_hurdles.json")
+    try: d = json.load(open(p))
+    except Exception: print("high hurdles rollover: no readable file"); return
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    rows = d.get("rows") or []; keep = [r for r in rows if r.get("start") and r["start"] >= now]
+    if len(keep) != len(rows):
+        d["rows"] = keep; json.dump(d, open(p, "w")); print("high hurdles rollover: removed", len(rows) - len(keep), "started rows,", len(keep), "left")
+    else: print("high hurdles rollover: nothing to remove,", len(keep), "rows")
+if __name__ == "__main__":
+    import sys
+    rollover() if "--rollover" in sys.argv[1:] else main()
