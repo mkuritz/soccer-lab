@@ -151,6 +151,43 @@ def fetch_last_xi(meta):
     return meta, None
 
 
+# Verified club moves; applied to both fresh and cached squads. Historical lineups are left as recorded.
+CLUB_OVERRIDES = [
+    {"aid": "282564", "player": "Lorenzo Lucca", "pos": "FW", "jersey": "23",
+     "from_id": "114", "to_id": "3263", "since": "2026-12-30", "until": "2027-06-30"},
+]
+
+
+def apply_club_overrides(rosters, now=None):
+    day = ((now or datetime.now(timezone.utc)).astimezone(timezone.utc) - timedelta(hours=5)).date().isoformat()
+    try:
+        from zoneinfo import ZoneInfo
+        day = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York")).date().isoformat()
+    except Exception:  # noqa: BLE001
+        pass
+    for o in CLUB_OVERRIDES:
+        if not (o["since"] <= day <= o["until"]):
+            continue
+        for key, r in list(rosters.items()):
+            tid = str(r.get("id") or "")
+            if tid not in (o["from_id"], o["to_id"]):
+                continue
+            players = r.get("players") or []
+            if tid == o["from_id"]:
+                if any(str(p.get("aid")) == o["aid"] for p in players):
+                    # Gap fallbacks can share a squad object between competitions: don't edit it in place.
+                    rosters[key] = dict(r, players=[p for p in players if str(p.get("aid")) != o["aid"]])
+            else:
+                entry = {k: o[k] for k in ("aid", "player", "pos", "jersey")}
+                found = [p for p in players if str(p.get("aid")) == o["aid"]]
+                if not found:
+                    rosters[key] = dict(r, players=list(players) + [entry])
+                elif not str(found[0].get("jersey") or "").strip():
+                    rosters[key] = dict(r, players=[dict(p, jersey=o["jersey"]) if str(p.get("aid")) == o["aid"] else p
+                                                    for p in players])
+    return rosters
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data"))
@@ -232,6 +269,8 @@ def main():
                     r["last_xi"] = x
             n += 1
     print("clubs with last-match XI", n, "of", len(want), flush=True)
+
+    apply_club_overrides(rosters, now)
 
     # Safety: never replace a good file with a clearly broken build (the workflow step keeps the previous file on failure).
     if len(rosters) < 100 or (prev.get("teams") and len(rosters) < 0.7 * len(prev["teams"])):
